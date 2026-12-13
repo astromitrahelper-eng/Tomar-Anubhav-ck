@@ -18,6 +18,7 @@ import {
   Plus,
   Send,
   ShieldAlert,
+  Sparkles,
   Star,
   Tag,
   Trash2,
@@ -42,6 +43,7 @@ import { SeoHead } from '../components/SeoHead';
 
 type AdminTab =
   | 'overview'
+  | 'ai'
   | 'posts'
   | 'categories'
   | 'authors'
@@ -49,6 +51,15 @@ type AdminTab =
   | 'settings'
   | 'subscribers'
   | 'messages';
+
+interface GeneratedShayariResult {
+  title: string;
+  content: string;
+  excerpt: string;
+  tags: string[];
+  metaTitle: string;
+  metaDescription: string;
+}
 
 function slugify(value: string): string {
   return value
@@ -130,6 +141,21 @@ export function AdminPage() {
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // AI Shayari Generator state
+  const [aiLanguage, setAiLanguage] = useState<LanguageOption>('Assamese');
+  const [aiCategorySlug, setAiCategorySlug] = useState<string>('love-shayari');
+  const [aiContentType, setAiContentType] = useState<ContentTypeOption>('Shayari');
+  const [aiMood, setAiMood] = useState<
+    'Romantic' | 'Emotional' | 'Heartbreak' | 'Peaceful' | 'Inspirational' | 'Festive'
+  >('Romantic');
+  const [aiLineCount, setAiLineCount] = useState<'2-4 lines' | '4-6 lines' | '6-8 lines'>('4-6 lines');
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState<GeneratedShayariResult | null>(null);
+  const [modalAiTopic, setModalAiTopic] = useState('');
+  const [modalAiGenerating, setModalAiGenerating] = useState(false);
 
   // Category & Author Editor state
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
@@ -410,6 +436,147 @@ export function AdminPage() {
     await saveShayari({ ...post, featured: !post.featured });
   };
 
+  const callAiShayariEndpoint = async (params: {
+    language: LanguageOption;
+    categoryName: string;
+    contentType: ContentTypeOption;
+    mood: string;
+    lineCount: string;
+    topic: string;
+  }): Promise<GeneratedShayariResult> => {
+    if (!user) {
+      throw new Error('Please sign in as Admin first.');
+    }
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/ai/generate-shayari', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(params),
+    });
+    const json = (await res.json()) as {
+      generated?: GeneratedShayariResult;
+      error?: string;
+    };
+    if (!res.ok || !json.generated) {
+      throw new Error(json.error || 'AI generation failed. Please try again.');
+    }
+    return json.generated;
+  };
+
+  const handleGenerateAiShayari = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAiError('');
+    setAiGenerating(true);
+    try {
+      const cat = categories.find((c) => c.slug === aiCategorySlug);
+      const result = await callAiShayariEndpoint({
+        language: aiLanguage,
+        categoryName: cat?.name ?? 'Love Shayari',
+        contentType: aiContentType,
+        mood: aiMood,
+        lineCount: aiLineCount,
+        topic: aiTopic,
+      });
+      setAiResult(result);
+      showToast('Original Shayari composed by AI.', 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to generate Shayari.';
+      setAiError(message);
+      showToast(message, 'error');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const buildPostFromAiResult = (result: GeneratedShayariResult, targetStatus: PostStatus): Shayari => {
+    const cat = categories.find((c) => c.slug === aiCategorySlug) ?? categories[0];
+    const defaultAuthor = authors[0];
+    const uniqueId = `shayari-${Date.now()}`;
+    const coverImg = cat?.coverImage || ARTWORK_ASSETS.love;
+    return {
+      id: uniqueId,
+      slug: slugify(result.title) || uniqueId,
+      title: result.title,
+      content: result.content,
+      excerpt: result.excerpt,
+      language: aiLanguage,
+      contentType: aiContentType,
+      categorySlug: cat?.slug ?? 'love-shayari',
+      categoryName: cat?.name ?? 'Love Shayari',
+      authorId: defaultAuthor?.id ?? 'author-anirban',
+      authorName: defaultAuthor?.name ?? 'Anirban Boruah',
+      featuredImage: coverImg,
+      thumbnailImage: coverImg,
+      tags: result.tags,
+      metaTitle: result.metaTitle,
+      metaDescription: result.metaDescription,
+      featured: false,
+      dailyFeatured: false,
+      views: 0,
+      likes: 0,
+      status: targetStatus,
+      published: targetStatus === 'published',
+      publishedDate: new Date().toISOString().slice(0, 10),
+      createdBy: user?.uid ?? '',
+    };
+  };
+
+  const openAiResultInEditor = () => {
+    if (!aiResult) return;
+    const draftPost = buildPostFromAiResult(aiResult, 'published');
+    setEditingPost(draftPost);
+    setPostTagsText(aiResult.tags.join(', '));
+    setScheduledDatetimeLocal(getLocalDatetimeInput(null));
+    setPreviewMode(false);
+    setIsPostModalOpen(true);
+  };
+
+  const saveAiResultDirectly = async (targetStatus: 'published' | 'draft') => {
+    if (!aiResult) return;
+    const postToSave = buildPostFromAiResult(aiResult, targetStatus);
+    await saveShayari(postToSave);
+    setActiveTab('posts');
+  };
+
+  const handleQuickModalAiGenerate = async () => {
+    if (!editingPost) return;
+    setModalAiGenerating(true);
+    try {
+      const cat = categories.find((c) => c.slug === editingPost.categorySlug);
+      const result = await callAiShayariEndpoint({
+        language: editingPost.language,
+        categoryName: cat?.name ?? editingPost.categoryName,
+        contentType: editingPost.contentType,
+        mood: 'Emotional',
+        lineCount: '4-6 lines',
+        topic: modalAiTopic || editingPost.title || cat?.name || 'Heartfelt reflection',
+      });
+      setEditingPost((curr) =>
+        curr
+          ? {
+              ...curr,
+              title: result.title,
+              slug: curr.slug || slugify(result.title) || curr.id,
+              content: result.content,
+              excerpt: result.excerpt,
+              tags: result.tags,
+              metaTitle: result.metaTitle,
+              metaDescription: result.metaDescription,
+            }
+          : null
+      );
+      setPostTagsText(result.tags.join(', '));
+      showToast('AI draft populated in editor.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'AI generation failed.', 'error');
+    } finally {
+      setModalAiGenerating(false);
+    }
+  };
+
   const handleExportSubscribersCsv = () => {
     const rows = [
       ['Email', 'Name', 'Source'],
@@ -567,6 +734,7 @@ export function AdminPage() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'ai', label: 'AI Shayari Studio', icon: Sparkles },
     { id: 'posts', label: 'Posts & Schedule', icon: BookOpen },
     { id: 'categories', label: 'Categories', icon: Tag },
     { id: 'authors', label: 'Authors', icon: Users },
@@ -614,6 +782,14 @@ export function AdminPage() {
               <span>{seeding ? 'Initializing...' : 'Initialize Cloud Library'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('ai')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FDF0F4] dark:bg-[#321A2B] border border-[#E7C2D2] dark:border-[#532B45] text-[#C84B78] dark:text-[#F082A9] text-xs font-semibold transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>AI Shayari Generator</span>
+          </button>
           <button
             type="button"
             onClick={openNewPostModal}
@@ -696,6 +872,264 @@ export function AdminPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: AI SHAYARI STUDIO */}
+      {activeTab === 'ai' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <form
+            onSubmit={handleGenerateAiShayari}
+            className="lg:col-span-5 rounded-2xl border border-[#E6DDF0] dark:border-[#2C203D] bg-white dark:bg-[#1C1427] p-6 space-y-4"
+          >
+            <div className="flex items-center gap-2 pb-2 border-b border-[#EFE8F6] dark:border-[#2C203D]">
+              <Sparkles className="w-5 h-5 text-[#C84B78]" />
+              <div>
+                <h2 className="font-editorial text-2xl font-semibold text-[#241731] dark:text-[#F7F1FA]">
+                  AI Shayari Studio
+                </h2>
+                <p className="text-xs text-[#6E5C82] dark:text-[#B5A3CC]">
+                  Generate original Assamese, Hindi, or English verses with SEO tags.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Language</label>
+                <select
+                  value={aiLanguage}
+                  onChange={(e) => setAiLanguage(e.target.value as LanguageOption)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-xs"
+                >
+                  <option value="Assamese">Assamese (অসমীয়া)</option>
+                  <option value="Hindi">Hindi (हिंदी)</option>
+                  <option value="English">English</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Category</label>
+                <select
+                  value={aiCategorySlug}
+                  onChange={(e) => setAiCategorySlug(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-xs"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.slug}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Format</label>
+                <select
+                  value={aiContentType}
+                  onChange={(e) => setAiContentType(e.target.value as ContentTypeOption)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-xs"
+                >
+                  <option value="Shayari">Shayari</option>
+                  <option value="Poetry">Poetry</option>
+                  <option value="Quote">Quote</option>
+                  <option value="Wishes">Wishes</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Mood / Feeling</label>
+                <select
+                  value={aiMood}
+                  onChange={(e) =>
+                    setAiMood(
+                      e.target.value as
+                        | 'Romantic'
+                        | 'Emotional'
+                        | 'Heartbreak'
+                        | 'Peaceful'
+                        | 'Inspirational'
+                        | 'Festive'
+                    )
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-xs"
+                >
+                  <option value="Romantic">Romantic</option>
+                  <option value="Emotional">Emotional</option>
+                  <option value="Heartbreak">Heartbreak / Sad</option>
+                  <option value="Peaceful">Peaceful / Calm</option>
+                  <option value="Inspirational">Inspirational</option>
+                  <option value="Festive">Festive / Wishes</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Verse Length</label>
+              <select
+                value={aiLineCount}
+                onChange={(e) =>
+                  setAiLineCount(e.target.value as '2-4 lines' | '4-6 lines' | '6-8 lines')
+                }
+                className="w-full px-3 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-xs"
+              >
+                <option value="2-4 lines">Short (2–4 lines)</option>
+                <option value="4-6 lines">Medium (4–6 lines)</option>
+                <option value="6-8 lines">Poem (6–8 lines)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Topic or Idea (Optional)</label>
+              <textarea
+                rows={3}
+                value={aiTopic}
+                onChange={(e) => setAiTopic(e.target.value)}
+                placeholder="e.g., Monsoon evening by the Brahmaputra, unspoken love, midnight memories..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#FCF9F5] dark:bg-[#130D1B] text-sm"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {[
+                  'জোনাক নিশাৰ প্ৰেম',
+                  'বৰষুণ আৰু তোমাৰ স্মৃতি',
+                  'जिंदगी और उम्मीद',
+                  'Quiet moonlight healing',
+                ].map((idea) => (
+                  <button
+                    key={idea}
+                    type="button"
+                    onClick={() => setAiTopic(idea)}
+                    className="px-2.5 py-1 rounded-lg border border-[#DFD2EC] dark:border-[#34264A] bg-[#FAF6FD] dark:bg-[#231834] text-[11px] text-[#5B2A6E] dark:text-[#D9B8F0] hover:border-[#C84B78]"
+                  >
+                    {idea}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {aiError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+                {aiError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={aiGenerating}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-[#5B2A6E] to-[#C84B78] hover:opacity-95 text-white text-sm font-semibold transition-opacity disabled:opacity-60"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{aiGenerating ? 'Composing Shayari...' : 'Generate Original Shayari'}</span>
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-2xl border border-[#E6DDF0] dark:border-[#2C203D] bg-white dark:bg-[#1C1427] p-6 flex flex-col justify-between space-y-5">
+            {aiResult ? (
+              <>
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFE8F6] dark:border-[#2C203D]">
+                    <div className="text-xs text-[#6E5C82] dark:text-[#B5A3CC]">
+                      {aiLanguage} · {aiContentType} · {aiMood}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(
+                          `${aiResult.title}\n\n${aiResult.content}\n\n— Tomar Anubhav`
+                        );
+                        setCopiedUrl('ai-verse');
+                        showToast('Generated Shayari copied.', 'success');
+                        setTimeout(() => setCopiedUrl(''), 1800);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFD2EC] dark:border-[#34264A] text-xs font-semibold text-[#5B2A6E] dark:text-[#F082A9]"
+                    >
+                      {copiedUrl === 'ai-verse' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedUrl === 'ai-verse' ? 'Copied' : 'Copy Verse'}</span>
+                    </button>
+                  </div>
+
+                  <h3 className="font-editorial text-3xl font-semibold text-[#241731] dark:text-[#F7F1FA]">
+                    {aiResult.title}
+                  </h3>
+
+                  <div className="p-6 rounded-2xl bg-gradient-to-br from-[#F8F4FB] to-[#FDF4F7] dark:from-[#231834] dark:to-[#281829] border border-[#EDE5F5] dark:border-[#34264A]">
+                    <p className="font-editorial text-2xl leading-[1.85] text-[#241731] dark:text-[#F7F1FA] whitespace-pre-line text-center">
+                      {aiResult.content}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#FAF7FD] dark:bg-[#171022] p-4 rounded-xl border border-[#EFE8F6] dark:border-[#2C203D]">
+                    <div>
+                      <span className="font-semibold text-[#5B2A6E] dark:text-[#F082A9]">
+                        Excerpt:
+                      </span>{' '}
+                      <span className="text-[#58486B] dark:text-[#C5B5D9]">{aiResult.excerpt}</span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5B2A6E] dark:text-[#F082A9]">
+                        Tags:
+                      </span>{' '}
+                      <span className="text-[#58486B] dark:text-[#C5B5D9]">
+                        {aiResult.tags.map((t) => `#${t}`).join(' · ')}
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <span className="font-semibold text-[#5B2A6E] dark:text-[#F082A9]">
+                        SEO Description:
+                      </span>{' '}
+                      <span className="text-[#58486B] dark:text-[#C5B5D9]">
+                        {aiResult.metaDescription}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-[#EFE8F6] dark:border-[#2C203D] flex flex-wrap items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void saveAiResultDirectly('draft')}
+                    className="px-4 py-2.5 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-[#F8F4FC] dark:bg-[#231834] text-xs font-semibold text-[#5B2A6E] dark:text-[#D9B8F0]"
+                  >
+                    Save as Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openAiResultInEditor}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#5B2A6E] hover:bg-[#491F59] text-white text-xs font-semibold"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit / Schedule / Add Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveAiResultDirectly('published')}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#C84B78] hover:bg-[#B23E68] text-white text-xs font-semibold"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Publish Directly</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="my-auto py-16 text-center space-y-3">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F3ECF8] dark:bg-[#2A1E3B] text-[#C84B78] flex items-center justify-center">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <h3 className="font-editorial text-2xl font-semibold text-[#241731] dark:text-[#F7F1FA]">
+                  Ready to Compose
+                </h3>
+                <p className="text-xs text-[#6E5C82] dark:text-[#B5A3CC] max-w-md mx-auto leading-relaxed">
+                  Select a language, category, and mood on the left, then click “Generate Original
+                  Shayari”. You can edit, attach custom artwork, schedule, or publish straight to
+                  Tomar Anubhav.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1530,6 +1964,28 @@ export function AdminPage() {
               </div>
             ) : (
               <div className="space-y-4">
+                <div className="p-3.5 rounded-2xl bg-[#F8F3FC] dark:bg-[#231834] border border-[#E5D8F2] dark:border-[#34264A] flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#5B2A6E] dark:text-[#F082A9] shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                    <span>AI Assistant</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={modalAiTopic}
+                    onChange={(e) => setModalAiTopic(e.target.value)}
+                    placeholder="Enter theme or leave blank to auto-compose for selected category..."
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#DFD2EC] dark:border-[#34264A] bg-white dark:bg-[#130D1B] text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={modalAiGenerating}
+                    onClick={() => void handleQuickModalAiGenerate()}
+                    className="px-4 py-2 rounded-xl bg-[#C84B78] hover:bg-[#B23E68] text-white text-xs font-semibold shrink-0 disabled:opacity-60"
+                  >
+                    {modalAiGenerating ? 'Generating...' : 'Generate with AI'}
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold">Title *</label>

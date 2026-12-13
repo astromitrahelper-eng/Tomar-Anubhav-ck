@@ -3,11 +3,13 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
+import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'chandanmsipb@gmail.com').trim().toLowerCase();
 const app = express();
 app.set('trust proxy', 1);
 
@@ -175,7 +177,7 @@ ${urls
   res.type('application/xml').send(xml);
 });
 
-// Verify Firebase ID token via Identity Toolkit public lookup
+// Verify Firebase ID token via Identity Toolkit lookup and enforce Admin email
 async function verifyFirebaseUser(authHeader: string | undefined): Promise<{ email: string; emailVerified: boolean } | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const idToken = authHeader.slice(7).trim();
@@ -200,6 +202,7 @@ async function verifyFirebaseUser(authHeader: string | undefined): Promise<{ ema
   };
   const user = payload.users?.[0];
   if (!user || !user.email || !user.emailVerified) return null;
+  if (user.email.trim().toLowerCase() !== ADMIN_EMAIL) return null;
   return { email: user.email, emailVerified: Boolean(user.emailVerified) };
 }
 
@@ -338,6 +341,152 @@ app.post('/api/schedule', async (req, res) => {
   writeScheduledJobs(jobs);
   processDueScheduledJobs();
   res.status(201).json({ ok: true });
+});
+
+// Admin-authenticated AI Shayari & Poetry Generator using Gemini
+app.post('/api/ai/generate-shayari', async (req, res) => {
+  try {
+    const verifiedAdmin = await verifyFirebaseUser(req.headers.authorization);
+    if (!verifiedAdmin) {
+      res.status(401).json({ error: 'Verified admin authentication required.' });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server environment.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      language?: unknown;
+      categoryName?: unknown;
+      contentType?: unknown;
+      mood?: unknown;
+      lineCount?: unknown;
+      topic?: unknown;
+    };
+
+    const allowedLanguages = ['Assamese', 'Hindi', 'English'] as const;
+    const allowedFormats = ['Shayari', 'Poetry', 'Quote', 'Wishes'] as const;
+    const allowedMoods = [
+      'Romantic',
+      'Emotional',
+      'Heartbreak',
+      'Peaceful',
+      'Inspirational',
+      'Festive',
+    ] as const;
+    const allowedLengths = ['2-4 lines', '4-6 lines', '6-8 lines'] as const;
+
+    const language = allowedLanguages.includes(body.language as (typeof allowedLanguages)[number])
+      ? (body.language as (typeof allowedLanguages)[number])
+      : 'Assamese';
+    const contentType = allowedFormats.includes(body.contentType as (typeof allowedFormats)[number])
+      ? (body.contentType as (typeof allowedFormats)[number])
+      : 'Shayari';
+    const mood = allowedMoods.includes(body.mood as (typeof allowedMoods)[number])
+      ? (body.mood as (typeof allowedMoods)[number])
+      : 'Emotional';
+    const lineCount = allowedLengths.includes(body.lineCount as (typeof allowedLengths)[number])
+      ? (body.lineCount as (typeof allowedLengths)[number])
+      : '4-6 lines';
+
+    const categoryName =
+      typeof body.categoryName === 'string' && body.categoryName.trim()
+        ? body.categoryName.trim().slice(0, 80)
+        : 'Love Shayari';
+    const topic =
+      typeof body.topic === 'string' && body.topic.trim()
+        ? body.topic.trim().slice(0, 300)
+        : `Heartfelt ${mood.toLowerCase()} reflection for ${categoryName}`;
+
+    const scriptInstruction =
+      language === 'Assamese'
+        ? 'Write the title, verse content, and excerpt in natural, poetic Assamese Unicode script (অসমীয়া লিপি, using proper Assamese letters like ৰ and ৱ). You may provide tags in English/Assamese and SEO metadata clearly readable for search engines.'
+        : language === 'Hindi'
+          ? 'Write the title, verse content, and excerpt in lyrical, natural Hindi Devanagari script (हिंदी). Keep vocabulary poetic, soulful, and authentic.'
+          : 'Write the title, verse content, and excerpt in eloquent, evocative English prose-poetry.';
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Compose one 100% original ${language} ${contentType} piece for the literary publication "Tomar Anubhav (তোমাৰ অনুভৱ)".
+Category: ${categoryName}
+Mood/Tone: ${mood}
+Target Length: ${lineCount} (separate lines with newline characters \\n)
+Theme/Prompt: ${topic}
+
+Requirements:
+- ${scriptInstruction}
+- Avoid clichés and copycat verses; craft fresh imagery (moonlight, river, rain, silence, warmth, petals, quiet hope).
+- Keep the verse formatted cleanly with line breaks (\\n).
+- Provide a short 1-sentence excerpt, 3-5 relevant tags, an SEO title (max 65 chars), and an SEO meta description (max 155 chars).`,
+      config: {
+        systemInstruction:
+          'You are an acclaimed bilingual Assamese, Hindi, and English poet and literary editor for Tomar Anubhav (Every Word Has a Feeling). Return strictly valid JSON matching the schema.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            content: { type: Type.STRING },
+            excerpt: { type: Type.STRING },
+            tags: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            metaTitle: { type: Type.STRING },
+            metaDescription: { type: Type.STRING },
+          },
+          required: ['title', 'content', 'excerpt', 'tags', 'metaTitle', 'metaDescription'],
+        },
+      },
+    });
+
+    const rawText = (response.text ?? '').trim();
+    if (!rawText) {
+      res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' });
+      return;
+    }
+
+    const parsed = JSON.parse(rawText) as {
+      title?: string;
+      content?: string;
+      excerpt?: string;
+      tags?: string[];
+      metaTitle?: string;
+      metaDescription?: string;
+    };
+
+    res.json({
+      generated: {
+        title: String(parsed.title ?? '').trim().slice(0, 180),
+        content: String(parsed.content ?? '').trim().slice(0, 4000),
+        excerpt: String(parsed.excerpt ?? '').trim().slice(0, 300),
+        tags: Array.isArray(parsed.tags)
+          ? parsed.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 8)
+          : [],
+        metaTitle: String(parsed.metaTitle ?? '').trim().slice(0, 80),
+        metaDescription: String(parsed.metaDescription ?? '').trim().slice(0, 180),
+      },
+    });
+  } catch (err) {
+    console.error('AI Shayari generation error:', err);
+    const message =
+      err instanceof Error ? err.message : 'Unable to generate Shayari right now.';
+    res.status(500).json({ error: message });
+  }
 });
 
 async function startServer() {
