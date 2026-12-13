@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "Shayari": {
+      "title": "Shayari",
+      "description": "A published, draft, or scheduled Shayari, poetry, quote, or wish post on Tomar Anubhav.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "language": { "type": "string", "enum": ["Assamese", "Hindi", "English"] },
+        "contentType": { "type": "string", "enum": ["Shayari", "Poetry", "Quote", "Wishes"] },
+        "categorySlug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "featuredImage": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "thumbnailImage": { "type": "string", "maxLength": 1000 },
+        "tags": { "type": "array" },
+        "metaTitle": { "type": "string", "maxLength": 180 },
+        "metaDescription": { "type": "string", "maxLength": 320 },
+        "featured": { "type": "boolean" },
+        "dailyFeatured": { "type": "boolean" },
+        "views": { "type": "number" },
+        "likes": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published", "scheduled"] },
+        "published": { "type": "boolean" },
+        "publishedDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "content",
+        "excerpt",
+        "language",
+        "contentType",
+        "categorySlug",
+        "categoryName",
+        "authorId",
+        "authorName",
+        "featuredImage",
+        "featured",
+        "dailyFeatured",
+        "views",
+        "likes",
+        "published",
+        "publishedDate",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduledPost": {
+      "title": "ScheduledPost",
+      "description": "Server-tracked schedule record for future Shayari publication.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shayariId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "scheduledFor": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending", "published", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shayariId", "title", "scheduledFor", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Poetry and Shayari category metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "localName": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "coverImage": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "description", "coverImage", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Author": {
+      "title": "Author",
+      "description": "Poet or writer profile without private PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "penName": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "avatar": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "bio", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public site configuration including daily quote, social links, SEO metadata, and analytics IDs.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dailyQuoteText": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "dailyQuoteAuthor": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "socialLinks": { "type": "object" },
+        "seo": { "type": "object" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "tagline", "dailyQuoteText", "dailyQuoteAuthor", "socialLinks", "seo", "updatedBy", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Newsletter subscriber record (PII protected, admin read-only).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 180, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "source", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Contact form inquiry (PII protected, admin read/manage only).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 180, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "status": { "type": "string", "enum": ["new", "read", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Signed-in reader profile (isolated to user or admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["reader"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Signed-in reader bookmark for a Shayari.",
+      "type": "object",
+      "properties": {
+        "shayariId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shayariId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/shayaris/{shayariId}": {
+      "schema": { "$ref": "#/entities/Shayari" },
+      "description": "Published, draft, and scheduled Shayari, poetry, quotes, and wishes."
+    },
+    "/scheduledPosts/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Scheduled publication metadata tracked for CMS scheduling."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Categories for Shayari and Poetry."
+    },
+    "/authors/{authorId}": {
+      "schema": { "$ref": "#/entities/Author" },
+      "description": "Authors and poets."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Site-wide public settings including social links, daily feeling, and SEO metadata."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/Subscriber" },
+      "description": "Newsletter subscriber emails."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact page submissions."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin user role lookup table."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Reader profiles."
+    },
+    "/users/{userId}/bookmarks/{shayariId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "User saved bookmarks."
+    }
+  }
+}

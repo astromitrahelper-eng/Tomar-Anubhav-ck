@@ -1,0 +1,8 @@
+{
+  "name": "Tomar Anubhav — তোমাৰ অনুভৱ",
+  "description": "Every Word Has a Feeling. A bilingual Assamese, Hindi, and English Shayari, Poetry, and Emotional Quotes publication.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
